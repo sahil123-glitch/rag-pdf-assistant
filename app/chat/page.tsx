@@ -1,11 +1,12 @@
-"use client";
+import { Suspense } from 'react';
+import ChatApp from '@/components/chat/chat-app';
 
-import { ChatInterface } from "@/components/chat-interface";
+export const metadata = { title: 'Chat · PDF Assistant' };
 
 export default function ChatPage() {
   return (
-    <div className="h-screen overflow-hidden bg-black">
-      <ChatInterface />
-    </div>
+    <Suspense>
+      <ChatApp />
+    </Suspense>
   );
 }

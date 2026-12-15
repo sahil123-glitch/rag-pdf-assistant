@@ -1,37 +1,18 @@
-import { Geist, Geist_Mono, Figtree } from "next/font/google"
+import type { Metadata } from 'next';
+import { Inter } from 'next/font/google';
+import './globals.css';
 
-import "./globals.css"
-import { ThemeProvider } from "@/components/theme-provider"
-import { Navbar } from "@/components/navbar"
-import { Providers } from "@/components/providers"
-import { cn } from "@/lib/utils";
+const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 
-const figtree = Figtree({subsets:['latin'],variable:'--font-sans'})
+export const metadata: Metadata = {
+  title: 'PDF Assistant: chat with your documents',
+  description: 'Upload PDFs and get answers grounded in your documents, with page-level citations. Built with Next.js, PostgreSQL + pgvector and Gemini.',
+};
 
-const fontMono = Geist_Mono({
-  subsets: ["latin"],
-  variable: "--font-mono",
-})
-
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode
-}>) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html
-      lang="en"
-      suppressHydrationWarning
-      className={cn("dark antialiased", fontMono.variable, "font-sans", figtree.variable)}
-    >
-      <body>
-        <Providers>
-          <ThemeProvider>
-            <Navbar />
-            {children}
-          </ThemeProvider>
-        </Providers>
-      </body>
+    <html lang="en" className={inter.variable}>
+      <body className="bg-slate-50 font-sans text-slate-900 antialiased">{children}</body>
     </html>
-  )
+  );
 }

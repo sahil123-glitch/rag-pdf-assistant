@@ -1,29 +1,20 @@
-import NextAuth from "next-auth";
-import { NextResponse } from "next/server";
-import { authConfig } from "@/auth.config";
+import { NextResponse, type NextRequest } from 'next/server';
+import { SESSION_COOKIE, verifySession } from '@/lib/session';
 
-const { auth } = NextAuth(authConfig);
+/** Route protection (Next.js 16 "proxy", formerly middleware). API routes check auth themselves. */
+export async function proxy(request: NextRequest) {
+  const loggedIn = !!(await verifySession(request.cookies.get(SESSION_COOKIE)?.value));
+  const { pathname } = request.nextUrl;
 
-export default auth((req) => {
-  const isLoggedIn = !!req.auth;
-  const { pathname } = req.nextUrl;
-
-  const isProtected =
-    pathname.startsWith("/chat") || pathname.startsWith("/upload");
-
-  if (isProtected && !isLoggedIn) {
-    const loginUrl = new URL("/login", req.nextUrl.origin);
-    loginUrl.searchParams.set("callbackUrl", pathname);
-    return NextResponse.redirect(loginUrl);
+  if (pathname.startsWith('/chat') && !loggedIn) {
+    const url = new URL('/login', request.url);
+    url.searchParams.set('next', pathname + request.nextUrl.search);
+    return NextResponse.redirect(url);
   }
-
-  if ((pathname === "/login" || pathname === "/register") && isLoggedIn) {
-    return NextResponse.redirect(new URL("/chat", req.nextUrl.origin));
+  if ((pathname === '/login' || pathname === '/register') && loggedIn) {
+    return NextResponse.redirect(new URL('/chat', request.url));
   }
-
   return NextResponse.next();
-});
+}
 
-export const config = {
-  matcher: ["/chat/:path*", "/upload/:path*", "/login", "/register"],
-};
+export const config = { matcher: ['/chat/:path*', '/login', '/register'] };

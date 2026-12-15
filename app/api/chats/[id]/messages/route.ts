@@ -1,0 +1,126 @@
+import { z } from 'zod';
+import { ApiError, readJson, route } from '@/lib/api';
+import { requireUser } from '@/lib/auth';
+import { query, queryOne } from '@/lib/db';
+import { LIMITS } from '@/lib/env';
+import { assertQuestionQuota, chatDocumentIds, getOwnedChat } from '@/lib/chat';
+import { AIError, getAI } from '@/lib/ai';
+import { hybridSearch, isOverviewQuestion, overviewChunks } from '@/lib/rag/retrieve';
+import { REWRITE_PROMPT, SYSTEM_PROMPT, buildTurns, rewritePrompt, toSources } from '@/lib/rag/prompt';
+
+export const runtime = 'nodejs';
+export const maxDuration = 60;
+
+const schema = z.object({ content: z.string().trim().min(1, 'Ask a question').max(LIMITS.maxQuestionLength) });
+
+const NOT_FOUND = "I couldn't find anything about that in the selected documents. Try rephrasing, or attach a different PDF.";
+
+/**
+ * Ask a question about the chat's PDFs. Responds with a stream of newline-delimited JSON events:
+ *   {"type":"sources","sources":[...]}   retrieved excerpts (sent first, so the UI can show them)
+ *   {"type":"delta","text":"..."}         answer tokens as Gemini generates them
+ *   {"type":"done","messageId":123}       answer saved
+ *   {"type":"error","message":"..."}
+ */
+export const POST = route<{ params: Promise<{ id: string }> }>(async (req, { params }) => {
+  const user = await requireUser();
+  const chat = await getOwnedChat((await params).id, user.id);
+  const { content: question } = schema.parse(await readJson(req));
+
+  const documentIds = await chatDocumentIds(chat.id);
+  if (!documentIds.length) throw new ApiError(400, 'Attach at least one PDF to this chat first.');
+  await assertQuestionQuota(user);
+
+  // Previous turns (before saving the new question) for follow-up understanding.
+  const history = (
+    await query<{ role: 'user' | 'assistant'; content: string }>(
+      'SELECT role, content FROM messages WHERE chat_id = $1 ORDER BY id DESC LIMIT 6',
+      [chat.id],
+    )
+  ).reverse();
+
+  await query('INSERT INTO messages (chat_id, role, content) VALUES ($1, $2, $3)', [chat.id, 'user', question]);
+  await query(
+    `UPDATE chats SET updated_at = now(), title = CASE WHEN title = 'New chat' THEN $2 ELSE title END WHERE id = $1`,
+    [chat.id, question.length > 60 ? `${question.slice(0, 57)}…` : question],
+  );
+
+  const ai = getAI();
+  const encoder = new TextEncoder();
+
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = (event: object) => {
+        try {
+          controller.enqueue(encoder.encode(JSON.stringify(event) + '\n'));
+        } catch {
+          /* client disconnected; keep going so the answer is still saved */
+        }
+      };
+      let answer = '';
+      let sources: ReturnType<typeof toSources> = [];
+      try {
+        // 1. Follow-ups like "what about its limitations?" are rewritten into a standalone query.
+        let searchQuery = question;
+        if (history.length) {
+          searchQuery = (await ai.complete({ system: REWRITE_PROMPT, prompt: rewritePrompt(history, question) }).catch(() => '')) || question;
+        }
+
+        // 2. Retrieve: even sampling for "summarise" questions, hybrid search otherwise.
+        let chunks;
+        if (isOverviewQuestion(question)) {
+          chunks = await overviewChunks(documentIds, Math.max(4, Math.floor(16 / documentIds.length)));
+        } else {
+          const [queryEmbedding] = await ai.embed([searchQuery], 'query');
+          chunks = await hybridSearch({ documentIds, queryText: searchQuery, queryEmbedding, limit: 8 });
+        }
+        sources = toSources(chunks);
+        send({ type: 'sources', sources });
+
+        // 3. Generate, streaming tokens straight through to the browser.
+        if (!sources.length) {
+          answer = NOT_FOUND;
+          send({ type: 'delta', text: answer });
+        } else {
+          for await (const text of ai.streamChat({ system: SYSTEM_PROMPT, turns: buildTurns(history, question, sources), signal: req.signal })) {
+            answer += text;
+            send({ type: 'delta', text });
+          }
+        }
+      } catch (err) {
+        if (req.signal.aborted) {
+          answer += answer ? '\n\n_(stopped)_' : '_(stopped)_';
+        } else {
+          console.error('[chat] answer failed', err);
+          const message = err instanceof AIError ? err.message : 'Something went wrong while answering. Please try again.';
+          send({ type: 'error', message });
+          answer = answer || `⚠️ ${message}`;
+        }
+      }
+
+      // 4. Persist the answer with its sources so the conversation can be reopened later.
+      try {
+        const saved = await queryOne<{ id: number }>(
+          'INSERT INTO messages (chat_id, role, content, sources) VALUES ($1, $2, $3, $4) RETURNING id',
+          [chat.id, 'assistant', answer, JSON.stringify(sources)],
+        );
+        send({ type: 'done', messageId: saved?.id });
+      } catch (err) {
+        console.error('[chat] failed to save answer', err);
+      }
+      try {
+        controller.close();
+      } catch {
+        /* client already gone */
+      }
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      'Content-Type': 'application/x-ndjson; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      'X-Accel-Buffering': 'no',
+    },
+  });
+});
