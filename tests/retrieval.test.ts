@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { query, queryOne, toVector, closePool } from '@/lib/db';
 import { mockEmbedding } from '@/lib/ai/mock';
-import { hybridSearch, isOverviewQuestion, overviewChunks } from '@/lib/rag/retrieve';
+import { hybridSearch, isBroadQuestion, overviewChunks, retrieveForQuestion } from '@/lib/rag/retrieve';
 import { ownedDocumentIds, setChatDocuments, chatDocumentIds } from '@/lib/chat';
 
 let userA: string, userB: string, docA: string, docB: string;
@@ -59,11 +59,29 @@ describe('hybridSearch (pgvector + full-text, fused with RRF)', () => {
   });
 
   it('samples evenly for overview questions', async () => {
-    expect(isOverviewQuestion('Can you summarize this PDF?')).toBe(true);
-    expect(isOverviewQuestion('What is ATP?')).toBe(false);
+    expect(isBroadQuestion('Can you summarize this PDF?')).toBe(true);
+    expect(isBroadQuestion('What is ATP?')).toBe(false);
     const chunks = await overviewChunks([docA], 2);
     expect(chunks.length).toBe(2);
     expect(chunks[0].chunk_index).toBe(0);
+  });
+
+  it('detects whole-document tasks, not lookups', () => {
+    for (const q of ['make 5 MCQs from this pdf', 'What topics are covered in this PDF?', 'give me short notes on security',
+      'Explain the whole document in simple words', 'list all the definitions', 'what are the key points']) {
+      expect(isBroadQuestion(q), q).toBe(true);
+    }
+    for (const q of ['Who chairs the complaints committee?', 'explain the event loop', 'what is the leave policy']) {
+      expect(isBroadQuestion(q), q).toBe(false);
+    }
+  });
+
+  it('gives broad questions coverage of the whole document plus the best matches, in reading order', async () => {
+    const q = 'make a quiz about ZX-9931';
+    const chunks = await retrieveForQuestion({ documentIds: [docA], queryText: q, queryEmbedding: mockEmbedding(q), broad: true });
+    expect(new Set(chunks.map((c) => c.page_number))).toEqual(new Set([1, 2, 3]));
+    expect(chunks.map((c) => c.chunk_index)).toEqual([...chunks.map((c) => c.chunk_index)].sort((a, b) => a - b));
+    expect(new Set(chunks.map((c) => c.id)).size).toBe(chunks.length);
   });
 });
 

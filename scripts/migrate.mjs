@@ -2,7 +2,10 @@
 import fs from 'node:fs';
 import pg from 'pg';
 
-const url = process.env.DATABASE_URL;
+// `--dev` (used by `npm run dev`) falls back to the embedded local Postgres, like lib/env.ts does.
+const url =
+  process.env.DATABASE_URL ??
+  (process.argv.includes('--dev') ? 'postgres://postgres@127.0.0.1:5433/postgres' : undefined);
 if (!url) {
   console.warn('[migrate] DATABASE_URL not set; skipping migration');
   process.exit(0);

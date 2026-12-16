@@ -5,11 +5,11 @@ import { query, queryOne } from '@/lib/db';
 import { LIMITS } from '@/lib/env';
 import { assertQuestionQuota, chatDocumentIds, getOwnedChat } from '@/lib/chat';
 import { AIError, getAI } from '@/lib/ai';
-import { hybridSearch, isOverviewQuestion, overviewChunks } from '@/lib/rag/retrieve';
+import { isBroadQuestion, retrieveForQuestion } from '@/lib/rag/retrieve';
 import { REWRITE_PROMPT, SYSTEM_PROMPT, buildTurns, rewritePrompt, toSources } from '@/lib/rag/prompt';
 
 export const runtime = 'nodejs';
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 const schema = z.object({ content: z.string().trim().min(1, 'Ask a question').max(LIMITS.maxQuestionLength) });
 
@@ -66,14 +66,11 @@ export const POST = route<{ params: Promise<{ id: string }> }>(async (req, { par
           searchQuery = (await ai.complete({ system: REWRITE_PROMPT, prompt: rewritePrompt(history, question) }).catch(() => '')) || question;
         }
 
-        // 2. Retrieve: even sampling for "summarise" questions, hybrid search otherwise.
-        let chunks;
-        if (isOverviewQuestion(question)) {
-          chunks = await overviewChunks(documentIds, Math.max(4, Math.floor(16 / documentIds.length)));
-        } else {
-          const [queryEmbedding] = await ai.embed([searchQuery], 'query');
-          chunks = await hybridSearch({ documentIds, queryText: searchQuery, queryEmbedding, limit: 8 });
-        }
+        // 2. Retrieve: whole-document tasks (summaries, notes, MCQs…) get coverage sampling plus
+        //    the best matches; lookups get hybrid search.
+        const broad = isBroadQuestion(question) || isBroadQuestion(searchQuery);
+        const [queryEmbedding] = await ai.embed([searchQuery], 'query');
+        const chunks = await retrieveForQuestion({ documentIds, queryText: searchQuery, queryEmbedding, broad });
         sources = toSources(chunks);
         send({ type: 'sources', sources });
 
@@ -94,7 +91,8 @@ export const POST = route<{ params: Promise<{ id: string }> }>(async (req, { par
           console.error('[chat] answer failed', err);
           const message = err instanceof AIError ? err.message : 'Something went wrong while answering. Please try again.';
           send({ type: 'error', message });
-          answer = answer || `⚠️ ${message}`;
+          // Keep whatever was generated, but never save a cut-off answer as if it were complete.
+          answer = answer ? `${answer}\n\n> ⚠️ ${message}` : `⚠️ ${message}`;
         }
       }
 

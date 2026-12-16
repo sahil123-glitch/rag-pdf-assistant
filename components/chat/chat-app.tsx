@@ -11,7 +11,13 @@ import { Answer } from './markdown';
 import { api, formatBytes, streamAnswer, timeAgo, uploadPdf } from './client';
 import type { ChatSummary, Doc, Me, Message, Source } from './types';
 
-const SUGGESTIONS = ['Summarize this document', 'What are the key points?', 'List the important definitions', 'What conclusions does it reach?'];
+const GENERIC_SUGGESTIONS = ['Summarize this document', 'What are the key points?', 'Make 5 MCQs from this PDF', 'List the important definitions'];
+
+/** One summary chip, then questions written for the attached PDFs, topped up with generic ones. */
+function suggestionsFor(attached: Doc[]): string[] {
+  const specific = attached.flatMap((d) => d.suggestions ?? []);
+  return [...new Set([GENERIC_SUGGESTIONS[0], ...specific, ...GENERIC_SUGGESTIONS.slice(1)])].slice(0, 4);
+}
 
 type Upload = { name: string; progress: number; stage: 'uploading' | 'processing' };
 
@@ -169,18 +175,23 @@ export default function ChatApp() {
         (e) => {
           if (e.type === 'sources') patch((x) => ({ ...x, sources: e.sources }));
           else if (e.type === 'delta') patch((x) => ({ ...x, content: x.content + e.text }));
-          else if (e.type === 'error') patch((x) => ({ ...x, error: true, content: x.content || e.message }));
+          else if (e.type === 'error') patch((x) => withError(x, e.message));
         },
         controller.signal,
       );
     } catch (e) {
-      if ((e as Error).name !== 'AbortError') patch((x) => ({ ...x, error: true, content: x.content || (e as Error).message }));
+      if ((e as Error).name !== 'AbortError') patch((x) => withError(x, (e as Error).message));
     } finally {
       patch((x) => ({ ...x, pending: false }));
       setStreaming(false);
       abortRef.current = null;
       refreshChats();
     }
+  }
+
+  /** A failed answer with no text shows as an error box; a partial one keeps its text plus a warning. */
+  function withError(msg: Message, message: string): Message {
+    return msg.content ? { ...msg, content: `${msg.content}\n\n> ⚠️ ${message}` } : { ...msg, error: true, content: message };
   }
 
   async function logout() {
@@ -341,7 +352,7 @@ export default function ChatApp() {
                       ))}
                     </div>
                     <div className="mx-auto mt-8 grid max-w-xl gap-2 sm:grid-cols-2">
-                      {SUGGESTIONS.map((s) => (
+                      {suggestionsFor(attached).map((s) => (
                         <button key={s} onClick={() => ask(s)} className="card px-4 py-3 text-left text-sm text-slate-700 transition hover:border-brand-300 hover:bg-brand-50">
                           {s}
                         </button>

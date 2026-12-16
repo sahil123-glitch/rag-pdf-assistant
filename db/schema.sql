@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS documents (
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS documents_user_idx ON documents (user_id, created_at DESC);
+-- Starter questions generated from the document at upload time (shown as suggestion chips).
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS suggestions jsonb NOT NULL DEFAULT '[]'::jsonb;
 
 -- One row per text chunk. `embedding` powers semantic search, `tsv` powers keyword search.
 CREATE TABLE IF NOT EXISTS chunks (

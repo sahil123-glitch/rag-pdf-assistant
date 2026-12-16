@@ -10,8 +10,8 @@ export interface AIProvider {
   embed(texts: string[], kind: EmbedKind): Promise<number[][]>;
   /** Stream the model's answer token-by-token. */
   streamChat(opts: { system: string; turns: ChatTurn[]; signal?: AbortSignal }): AsyncIterable<string>;
-  /** Single non-streamed completion (used for query rewriting). */
-  complete(opts: { system: string; prompt: string }): Promise<string>;
+  /** Single non-streamed completion (query rewriting, question suggestions). */
+  complete(opts: { system: string; prompt: string; maxTokens?: number; json?: boolean }): Promise<string>;
 }
 
 export class AIError extends Error {

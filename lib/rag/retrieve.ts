@@ -84,5 +84,45 @@ export async function overviewChunks(documentIds: string[], perDocument = 10): P
   );
 }
 
-export const isOverviewQuestion = (q: string) =>
-  /\b(summar(y|ise|ize)|overview|tl;?dr|key (points|takeaways)|main (points|ideas)|what (is|are) (this|these|the) (pdf|document|paper|file)s? about)\b/i.test(q);
+/**
+ * Is this a whole-document task (summaries, topic lists, notes, quizzes…) rather than a lookup?
+ * Top-k similarity search can't answer those: the answer is spread over the entire document.
+ */
+const BROAD_PATTERNS = [
+  /\b(summar(y|ies|ise|ize)|overview|tl;?dr|gist|outline|table of contents|recap)\b/,
+  /\b(key|main|important|major|core)\s+(points?|takeaways?|ideas?|topics?|concepts?|themes?|arguments?|questions?|definitions?|terms?|sections?)\b/,
+  /\bwhat\s+(is|are|does)\s+(this|these|the)\s+(pdf|document|doc|paper|file|guide|book|notes?|chapter|report|article|handbook)s?\s+(about|trying|for|cover|say|teach|explain)/,
+  /\b(topics?|chapters?|sections?)\s+(are\s+)?(covered|discussed|included|in (this|the))\b/,
+  /\b(mcqs?|quiz(zes)?|flash ?cards?|multiple[- ]choice|practice questions|viva questions|revision notes|study notes|cheat ?sheet)\b/,
+  /\b(make|create|generate|prepare|write|give|list)\b.{0,40}\b(notes|questions|mcqs?|quiz|flashcards?|revision)\b/,
+  /\b(explain|describe|teach)\s+(me\s+)?(this|the|whole|entire)\s+(whole\s+|entire\s+)?(pdf|document|doc|paper|file|guide|book|chapter|notes)\b/,
+  /\b(all|every|each)\s+(the\s+)?(of\s+the\s+)?(topics?|sections?|chapters?|concepts?|definitions?|terms?|steps?|points?|questions?|patterns?)\b/,
+];
+
+export const isBroadQuestion = (q: string) => BROAD_PATTERNS.some((re) => re.test(q.toLowerCase()));
+
+/**
+ * Pick the excerpts for a question.
+ *  - lookups:     hybrid search, top 10
+ *  - broad tasks: chunks sampled evenly across every document (coverage) PLUS the best hybrid
+ *                 matches (precision), in reading order, so "make MCQs on chapter 3" gets both.
+ */
+export async function retrieveForQuestion(opts: {
+  documentIds: string[];
+  queryText: string;
+  queryEmbedding: number[];
+  broad: boolean;
+}): Promise<RetrievedChunk[]> {
+  if (!opts.broad) return hybridSearch({ ...opts, limit: 10 });
+  const perDocument = Math.max(4, Math.floor(24 / opts.documentIds.length));
+  const [sampled, matched] = await Promise.all([
+    overviewChunks(opts.documentIds, perDocument),
+    hybridSearch({ ...opts, limit: 8 }),
+  ]);
+  const byId = new Map<number, RetrievedChunk>();
+  for (const c of [...matched, ...sampled]) if (!byId.has(Number(c.id))) byId.set(Number(c.id), c);
+  const order = new Map(opts.documentIds.map((id, i) => [id, i]));
+  return [...byId.values()]
+    .sort((a, b) => (order.get(a.document_id) ?? 0) - (order.get(b.document_id) ?? 0) || a.chunk_index - b.chunk_index)
+    .slice(0, 32);
+}

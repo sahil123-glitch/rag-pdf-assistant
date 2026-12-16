@@ -4,7 +4,9 @@ import { assertUploadQuota, getOwnedChat } from '@/lib/chat';
 import { ingestPdf, listDocuments } from '@/lib/rag/ingest';
 
 export const runtime = 'nodejs';
-export const maxDuration = 60; // parsing + embedding a large PDF can take a while
+// Parsing + embedding a large PDF can take a while: the free embedding quota (~100 chunks/min)
+// means a big document is embedded over a few one-minute windows.
+export const maxDuration = 300;
 
 export const GET = route(async () => {
   const user = await requireUser();

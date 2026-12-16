@@ -34,7 +34,7 @@ and every claim is **cited to the exact file and page**. Click a citation to see
 Browser ──upload (multipart)──► POST /api/documents
                                   │ validate %PDF- magic bytes, size, quota
                                   │ unpdf: text per page
-                                  │ chunk (≈1000 chars, 200 overlap, never crosses a page)
+                                  │ chunk (≈1500 chars, 250 overlap, never crosses a page)
                                   │ Gemini batchEmbedContents (RETRIEVAL_DOCUMENT, 768 dims)
                                   ▼
                         PostgreSQL: documents, chunks(embedding vector(768), tsv tsvector)

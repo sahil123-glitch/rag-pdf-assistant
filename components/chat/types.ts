@@ -5,6 +5,8 @@ export interface Doc {
   page_count: number;
   chunk_count: number;
   created_at: string;
+  /** Starter questions generated from this PDF at upload time. */
+  suggestions?: string[];
 }
 
 export interface ChatSummary {

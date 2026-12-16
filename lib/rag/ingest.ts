@@ -4,6 +4,7 @@ import { ApiError } from '../api';
 import { LIMITS } from '../env';
 import { chunkPages } from './chunk';
 import { extractPages, looksLikePdf } from './pdf';
+import { suggestQuestions } from './suggest';
 
 export interface DocumentRow {
   id: string;
@@ -12,6 +13,7 @@ export interface DocumentRow {
   page_count: number;
   chunk_count: number;
   created_at: string;
+  suggestions: string[];
 }
 
 const INSERT_BATCH = 200;
@@ -21,8 +23,10 @@ export async function ingestPdf(opts: { userId: string; filename: string; data: 
   const { userId, data } = opts;
   const filename = opts.filename.replace(/[^\w.\- ()]/g, '_').slice(0, 120) || 'document.pdf';
 
+  // Read the size now: PDF.js transfers (detaches) the buffer while parsing, leaving length 0.
+  const sizeBytes = data.length;
   if (!looksLikePdf(data)) throw new ApiError(415, 'Only PDF files are supported.');
-  if (data.length > LIMITS.maxPdfBytes) throw new ApiError(413, 'PDF is too large (max 4 MB).');
+  if (sizeBytes > LIMITS.maxPdfBytes) throw new ApiError(413, 'PDF is too large (max 4 MB).');
 
   const pages = await extractPages(data);
   if (pages.length > LIMITS.maxPages) throw new ApiError(413, `PDF has too many pages (max ${LIMITS.maxPages}).`);
@@ -34,16 +38,20 @@ export async function ingestPdf(opts: { userId: string; filename: string; data: 
 
   // Call the embedding API *before* opening a transaction: never hold a DB
   // connection/locks open while waiting on a slow external service.
-  const embeddings = await getAI().embed(chunks.map((c) => c.content), 'document');
+  // Starter questions are generated alongside the embeddings (different quota, so in parallel).
+  const [embeddings, suggestions] = await Promise.all([
+    getAI().embed(chunks.map((c) => c.content), 'document'),
+    suggestQuestions(chunks, filename),
+  ]);
 
   return withTransaction(async (client) => {
     const {
       rows: [doc],
     } = await client.query<DocumentRow>(
-      `INSERT INTO documents (user_id, filename, size_bytes, page_count, chunk_count)
-       VALUES ($1, $2, $3, $4, $5)
-       RETURNING id, filename, size_bytes, page_count, chunk_count, created_at`,
-      [userId, filename, data.length, pages.length, chunks.length],
+      `INSERT INTO documents (user_id, filename, size_bytes, page_count, chunk_count, suggestions)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING id, filename, size_bytes, page_count, chunk_count, created_at, suggestions`,
+      [userId, filename, sizeBytes, pages.length, chunks.length, JSON.stringify(suggestions)],
     );
 
     // Bulk insert with unnest(): one round trip per batch instead of one per chunk.
@@ -77,7 +85,7 @@ export async function ingestPdf(opts: { userId: string; filename: string; data: 
 
 export async function listDocuments(userId: string) {
   return query<DocumentRow>(
-    `SELECT id, filename, size_bytes, page_count, chunk_count, created_at
+    `SELECT id, filename, size_bytes, page_count, chunk_count, created_at, suggestions
      FROM documents WHERE user_id = $1 ORDER BY created_at DESC`,
     [userId],
   );

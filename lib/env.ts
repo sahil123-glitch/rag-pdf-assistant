@@ -35,7 +35,7 @@ export const EMBEDDING_DIMENSIONS = 768;
 export const LIMITS = {
   maxPdfBytes: 4 * 1024 * 1024, // Vercel serverless request bodies are capped at 4.5 MB
   maxPages: 300,
-  maxChunksPerDocument: 800,
+  maxChunksPerDocument: 300, // free-tier embedding quota is ~100 texts/minute
   maxDocumentsPerUser: 30,
   uploadsPerDay: 20,
   questionsPerDay: 100,

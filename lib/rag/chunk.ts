@@ -5,7 +5,7 @@ export interface Chunk {
 }
 
 export interface ChunkOptions {
-  /** Target size in characters (~250 tokens at 1000). */
+  /** Target size in characters (~375 tokens at 1500). */
   size?: number;
   /** Characters of trailing context repeated at the start of the next chunk. */
   overlap?: number;
@@ -33,7 +33,7 @@ function sentences(text: string, max: number): string[] {
  * can be cited with an exact page number. Overlap keeps a fact that straddles two chunks
  * retrievable from either side.
  */
-export function chunkPages(pages: string[], { size = 1000, overlap = 200 }: ChunkOptions = {}): Chunk[] {
+export function chunkPages(pages: string[], { size = 1500, overlap = 250 }: ChunkOptions = {}): Chunk[] {
   const chunks: Chunk[] = [];
 
   pages.forEach((raw, i) => {

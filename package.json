@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "concurrently -n db,web -c yellow,cyan \"node scripts/dev-db.mjs\" \"wait-on tcp:5433 && node scripts/migrate.mjs && next dev\"",
+    "dev": "concurrently -n db,web -c yellow,cyan \"node scripts/dev-db.mjs\" \"wait-on tcp:5433 && node scripts/migrate.mjs --dev && next dev\"",
     "dev:web": "next dev",
     "build": "node scripts/migrate.mjs && next build",
     "start": "next start",
