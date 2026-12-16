@@ -3,7 +3,7 @@
 Upload PDFs and ask questions in plain language. Answers are **grounded only in your documents**, stream in real time,
 and every claim is **cited to the exact file and page**. Click a citation to see the passage it came from.
 
-**Live:** https://rag-pdf-assistant-delta.vercel.app. Click **Try it as a guest**; no sign-up needed.
+**Live:** https://rag-pdf-assistant-omega.vercel.app. Click **Try it as a guest**; no sign-up needed.
 
 ## Features
 

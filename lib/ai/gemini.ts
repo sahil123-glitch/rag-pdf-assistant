@@ -3,15 +3,32 @@ import { AIError, normalize, type AIProvider, type ChatTurn, type EmbedKind } fr
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const EMBED_BATCH = 100; // API maximum per batchEmbedContents call
+const FIRST_BYTE_TIMEOUT_MS = 25_000;
 
 async function call(path: string, body: unknown, signal?: AbortSignal, attempt = 1): Promise<Response> {
   if (!env.geminiApiKey) throw new AIError('GEMINI_API_KEY is not configured on the server', 500);
-  const res = await fetch(`${BASE}/${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.geminiApiKey },
-    body: JSON.stringify(body),
-    signal,
-  });
+  // Fail fast if the model doesn't start responding: a hung upstream would otherwise
+  // hold the request until the platform's function timeout kills it.
+  const ctrl = new AbortController();
+  const onAbort = () => ctrl.abort();
+  signal?.addEventListener('abort', onAbort, { once: true });
+  const timer = setTimeout(() => ctrl.abort(), FIRST_BYTE_TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.geminiApiKey },
+      body: JSON.stringify(body),
+      signal: ctrl.signal,
+    });
+  } catch (err) {
+    if (ctrl.signal.aborted && !signal?.aborted) {
+      throw new AIError('The AI service took too long to respond. Please try again.', 504);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
   if (res.ok) return res;
 
   // Retry transient failures (rate limit / overloaded) with exponential backoff.

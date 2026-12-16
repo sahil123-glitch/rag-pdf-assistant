@@ -13,7 +13,7 @@ export const env = {
     return process.env.GEMINI_API_KEY ?? '';
   },
   get chatModel() {
-    return process.env.GEMINI_CHAT_MODEL ?? 'gemini-flash-latest';
+    return process.env.GEMINI_CHAT_MODEL ?? 'gemini-3.5-flash-lite';
   },
   get embeddingModel() {
     return process.env.GEMINI_EMBEDDING_MODEL ?? 'gemini-embedding-001';
