@@ -31,7 +31,11 @@ export async function endSession() {
 export async function getCurrentUser(): Promise<User | null> {
   const userId = await verifySession((await cookies()).get(SESSION_COOKIE)?.value);
   if (!userId) return null;
-  return queryOne<User>('SELECT id, email, name, is_guest FROM users WHERE id = $1', [userId]);
+  const user = await queryOne<User>('SELECT id, email, name, is_guest FROM users WHERE id = $1', [userId]);
+  // A valid token for a deleted account: drop the cookie so the user isn't stuck "logged in".
+  // (Cookies can only be changed in route handlers / server actions; elsewhere just ignore.)
+  if (!user) await endSession().catch(() => {});
+  return user;
 }
 
 export async function requireUser(): Promise<User> {

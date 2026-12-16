@@ -1,5 +1,16 @@
 import type { Doc, Source } from './types';
 
+/**
+ * The server rejected our session (expired, or the account no longer exists). Clear the cookie
+ * first: otherwise /login sees a still-valid cookie, bounces back to /chat, and we loop forever.
+ * Then do a full reload on purpose, to drop all client state.
+ */
+export async function sessionExpired() {
+  await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+  window.location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`;
+}
+
 export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
   const { json, ...rest } = init;
   const res = await fetch(path, {
@@ -8,9 +19,7 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
     body: json !== undefined ? JSON.stringify(json) : rest.body,
   });
   if (res.status === 401) {
-    // Full reload on purpose: drop all client state when the session has expired.
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`;
+    await sessionExpired();
     throw new Error('Session expired');
   }
   if (res.status === 204) return undefined as T;
