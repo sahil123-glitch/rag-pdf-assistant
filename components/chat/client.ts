@@ -47,6 +47,7 @@ export function uploadPdf(file: File, chatId: string | null, onProgress: (pct: n
 export type StreamEvent =
   | { type: 'sources'; sources: Source[] }
   | { type: 'delta'; text: string }
+  | { type: 'reset' }
   | { type: 'done'; messageId: number }
   | { type: 'error'; message: string };
 

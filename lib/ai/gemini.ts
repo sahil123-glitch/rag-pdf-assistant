@@ -81,7 +81,7 @@ const contents = (turns: ChatTurn[]) => turns.map((t) => ({ role: t.role, parts:
 /** Thrown for errors Gemini reports inside an SSE stream. */
 class StreamError extends AIError {
   constructor(message: string, public code: number) {
-    super(message, 502);
+    super(message, 502, true);
   }
 }
 

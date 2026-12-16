@@ -175,6 +175,7 @@ export default function ChatApp() {
         (e) => {
           if (e.type === 'sources') patch((x) => ({ ...x, sources: e.sources }));
           else if (e.type === 'delta') patch((x) => ({ ...x, content: x.content + e.text }));
+          else if (e.type === 'reset') patch((x) => ({ ...x, content: '' }));
           else if (e.type === 'error') patch((x) => withError(x, e.message));
         },
         controller.signal,

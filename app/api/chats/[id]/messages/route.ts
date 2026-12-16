@@ -19,6 +19,7 @@ const NOT_FOUND = "I couldn't find anything about that in the selected documents
  * Ask a question about the chat's PDFs. Responds with a stream of newline-delimited JSON events:
  *   {"type":"sources","sources":[...]}   retrieved excerpts (sent first, so the UI can show them)
  *   {"type":"delta","text":"..."}         answer tokens as Gemini generates them
+ *   {"type":"reset"}                      discard the partial answer; it is being regenerated
  *   {"type":"done","messageId":123}       answer saved
  *   {"type":"error","message":"..."}
  */
@@ -79,9 +80,23 @@ export const POST = route<{ params: Promise<{ id: string }> }>(async (req, { par
           answer = NOT_FOUND;
           send({ type: 'delta', text: answer });
         } else {
-          for await (const text of ai.streamChat({ system: SYSTEM_PROMPT, turns: buildTurns(history, question, sources), signal: req.signal })) {
-            answer += text;
-            send({ type: 'delta', text });
+          const turns = buildTurns(history, question, sources);
+          // If Gemini fails mid-answer (overload, cut-off stream), tell the browser to discard the
+          // partial text and regenerate, rather than leaving a half answer.
+          for (let attempt = 1; ; attempt++) {
+            try {
+              for await (const text of ai.streamChat({ system: SYSTEM_PROMPT, turns, signal: req.signal })) {
+                answer += text;
+                send({ type: 'delta', text });
+              }
+              break;
+            } catch (err) {
+              if (!(err instanceof AIError && err.retryable) || attempt >= 3 || req.signal.aborted) throw err;
+              console.warn(`[chat] regenerating answer after: ${err.message}`);
+              if (answer) send({ type: 'reset' });
+              answer = '';
+              await new Promise((r) => setTimeout(r, 2_000 * attempt));
+            }
           }
         }
       } catch (err) {

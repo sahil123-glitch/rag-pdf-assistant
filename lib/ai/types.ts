@@ -15,7 +15,8 @@ export interface AIProvider {
 }
 
 export class AIError extends Error {
-  constructor(message: string, public status = 502) {
+  /** `retryable`: a transient upstream failure (overload, cut-off stream) worth one more try. */
+  constructor(message: string, public status = 502, public retryable = false) {
     super(message);
   }
 }
